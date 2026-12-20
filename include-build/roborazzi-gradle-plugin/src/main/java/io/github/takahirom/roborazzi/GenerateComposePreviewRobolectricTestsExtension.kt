@@ -71,6 +71,23 @@ open class GenerateComposePreviewRobolectricTestsExtension @Inject constructor(o
   val renderScale: Property<Double> = objects.property(Double::class.java).convention(1.0)
 
   /**
+   * Images captured for each generated preview test, one golden each.
+   *
+   * The default is a screenshot only: `listOf("Screenshot")`. Add `"AccessibilityLegend"` to
+   * also record the accessibility legend, or set the list to only `"AccessibilityLegend"` to
+   * record the legend and not the screenshot.
+   *
+   * A preview can override this with `@RoboComposePreviewOptions(captureTypes = ...)`.
+   * An empty array on the annotation inherits this value. Each name must be `Screenshot` or
+   * `AccessibilityLegend`, the list must not be empty, and names must not repeat.
+   *
+   * Android previews only. `AccessibilityLegend` is not supported for Compose Desktop previews.
+   */
+  @ExperimentalRoborazziApi
+  val captureTypes: ListProperty<String> = objects.listProperty(String::class.java)
+    .convention(listOf("Screenshot"))
+
+  /**
    * The package names to scan for the Composable Previews.
    */
   val packages: ListProperty<String> = objects.listProperty(String::class.java)
@@ -161,6 +178,10 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
   abstract val renderScale: Property<Double>
 
   @get:Input
+  @ExperimentalRoborazziApi
+  abstract val captureTypes: ListProperty<String>
+
+  @get:Input
   @get:Optional
   @ExperimentalRoborazziApi
   abstract val annotationFilter: Property<AnnotationFilter>
@@ -169,6 +190,7 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
   @OptIn(ExperimentalRoborazziApi::class)
   fun generateTests() {
     val scale = validateRenderScale(renderScale.getOrElse(1.0))
+    val captureTypeNames = validateCaptureTypes(captureTypes.getOrElse(listOf("Screenshot")))
     val testDir = outputDir.get().asFile
     testDir.mkdirs()
 
@@ -210,6 +232,7 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
         robolectricConfigString = robolectricConfigString,
         testerQualifiedClassNameString = testerQualifiedClassNameString,
         renderScale = scale,
+        captureTypeNames = captureTypeNames,
         shardIndex = null,
         totalShards = 1
       )
@@ -225,6 +248,7 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
           robolectricConfigString = robolectricConfigString,
           testerQualifiedClassNameString = testerQualifiedClassNameString,
           renderScale = scale,
+          captureTypeNames = captureTypeNames,
           shardIndex = shardIndex,
           totalShards = testClassCount
         )
@@ -242,11 +266,21 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
     robolectricConfigString: String,
     testerQualifiedClassNameString: String,
     renderScale: Double,
+    captureTypeNames: List<String>,
     shardIndex: Int?,
     totalShards: Int
   ) {
     val renderScaleArgument =
       if (renderScale == 1.0) "" else "\n                            renderScale = $renderScale,"
+    val captureTypesArgument =
+      if (captureTypeNames == listOf("Screenshot")) {
+        ""
+      } else {
+        val types = captureTypeNames.joinToString(", ") {
+          "com.github.takahirom.roborazzi.annotations.PreviewCaptureType.$it"
+        }
+        "\n                            captureTypes = listOf($types),"
+      }
     val valuesFunction = if (shardIndex == null) {
       "testParameters"
     } else {
@@ -320,7 +354,7 @@ abstract class GenerateComposePreviewRobolectricTestsTask : DefaultTask() {
                               packages = listOf($packagesExpr),
                               includePrivatePreviews = $includePrivatePreviewsExpr,
                               annotationFilter = $annotationFilterExpr,
-                            ),$renderScaleArgument
+                            ),$renderScaleArgument$captureTypesArgument
                         )
                     }
                 }
@@ -335,4 +369,20 @@ internal fun validateRenderScale(value: Double): Double {
     "renderScale must be finite and greater than 0, but was $value"
   }
   return value
+}
+
+internal fun validateCaptureTypes(values: List<String>): List<String> {
+  require(values.isNotEmpty()) {
+    "captureTypes must not be empty, but was $values"
+  }
+  val allowed = setOf("Screenshot", "AccessibilityLegend")
+  values.forEach { value ->
+    require(value in allowed) {
+      "captureTypes must be Screenshot or AccessibilityLegend, but was $value"
+    }
+  }
+  require(values.distinct().size == values.size) {
+    "captureTypes must not contain duplicates, but was $values"
+  }
+  return values
 }

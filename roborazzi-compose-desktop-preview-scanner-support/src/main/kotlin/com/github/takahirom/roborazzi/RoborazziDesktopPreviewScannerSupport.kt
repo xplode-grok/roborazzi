@@ -20,6 +20,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.annotations.ManualClockOptions
+import com.github.takahirom.roborazzi.annotations.PreviewCaptureType
 import com.github.takahirom.roborazzi.annotations.PreviewVideoOptions
 import com.github.takahirom.roborazzi.annotations.RoboComposePreviewOptions
 import io.github.takahirom.roborazzi.captureRoboImage
@@ -252,8 +253,10 @@ class DefaultDesktopComposePreviewTester(
     // Robolectric preview tests.
     return previews.flatMap { preview ->
       val annotationOptions = annotationOptionsFor(preview)
+      val previewName = "${preview.declaringClass}.${preview.methodName}"
+      annotationOptions.captureTypes.requireDesktopCaptureTypes(previewName)
       val videos = annotationOptions.videoOptions
-      videos.validate("${preview.declaringClass}.${preview.methodName}")
+      videos.validate(previewName)
       // Like manualClockOptions, videos replace the plain screenshot instead of adding to it.
       (annotationOptions.manualClockOptions.map { manualClockOptions ->
         DesktopPreviewTestParameter(
@@ -412,6 +415,11 @@ class DefaultDesktopComposePreviewTester(
     }
   }
 
+  /**
+   * Desktop preview tests capture screenshots only. A preview that asks for any other
+   * [PreviewCaptureType] fails here, naming the preview, instead of silently dropping it.
+   * An empty array and a screenshot-only array are both fine.
+   */
   private fun annotationOptionsFor(preview: ComposablePreview<AndroidPreviewInfo>): RoboComposePreviewOptions {
     // Look up the annotation via reflection instead of preview.getAnnotation()
     // for the same reason as the Robolectric tester:
@@ -557,5 +565,18 @@ private fun Array<PreviewVideoOptions>.validate(previewName: String) {
       "$previewName: PreviewVideoOptions needs durationMillis > 0 and fps in 1..100 " +
         "(durationMillis=${it.durationMillis}, fps=${it.fps})."
     }
+  }
+}
+
+/**
+ * Desktop preview tests capture screenshots only. Any other [PreviewCaptureType] fails,
+ * naming [previewName], instead of being dropped. An empty array and a screenshot-only
+ * array are both accepted.
+ */
+internal fun Array<PreviewCaptureType>.requireDesktopCaptureTypes(previewName: String) {
+  val unsupported = filter { it != PreviewCaptureType.Screenshot }
+  require(unsupported.isEmpty()) {
+    "$previewName: ${unsupported.joinToString()} capture is not supported for Compose Desktop " +
+      "previews. AccessibilityLegend is Android only."
   }
 }

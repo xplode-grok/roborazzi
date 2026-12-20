@@ -33,8 +33,37 @@ annotation class RoboComposePreviewOptions(
    * `captureRoboImage()` calls.
    */
   val videoOptions: Array<PreviewVideoOptions> = arrayOf(),
+  /**
+   * Images to capture for this preview, one golden each.
+   *
+   * An empty array uses the `captureTypes` configured in the Gradle extension
+   * `generateComposePreviewRobolectricTests` (a screenshot only, by default).
+   * [PreviewCaptureType.Screenshot] keeps the preview's current file name.
+   * [PreviewCaptureType.AccessibilityLegend] writes a second image whose name ends in
+   * `_AccessibilityLegend`, after the manual-clock suffix when there is one.
+   *
+   * Android previews only: `AccessibilityLegend` is not supported for Compose Desktop previews.
+   */
+  val captureTypes: Array<PreviewCaptureType> = arrayOf(),
 ) {
 
+}
+
+/**
+ * An image a Compose Preview screenshot test can capture.
+ *
+ * Annotation parameters cannot be an interface, so this is an enum. A preview lists the images
+ * it wants in [RoboComposePreviewOptions.captureTypes].
+ */
+enum class PreviewCaptureType {
+  /** The preview's normal screenshot. The file name is unchanged. */
+  Screenshot,
+
+  /**
+   * The screenshot next to a legend of the elements a screen reader focuses.
+   * Android only. See `RoborazziOptions.CaptureType.AccessibilityLegend`.
+   */
+  AccessibilityLegend,
 }
 
 
