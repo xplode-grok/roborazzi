@@ -2,6 +2,14 @@ public abstract interface annotation class com/github/takahirom/roborazzi/annota
 	public abstract fun advanceTimeMillis ()J
 }
 
+public final class com/github/takahirom/roborazzi/annotations/PreviewCaptureType : java/lang/Enum {
+	public static final field AccessibilityLegend Lcom/github/takahirom/roborazzi/annotations/PreviewCaptureType;
+	public static final field Screenshot Lcom/github/takahirom/roborazzi/annotations/PreviewCaptureType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/github/takahirom/roborazzi/annotations/PreviewCaptureType;
+	public static fun values ()[Lcom/github/takahirom/roborazzi/annotations/PreviewCaptureType;
+}
+
 public final class com/github/takahirom/roborazzi/annotations/PreviewVideoFormat : java/lang/Enum {
 	public static final field APNG Lcom/github/takahirom/roborazzi/annotations/PreviewVideoFormat;
 	public static final field GIF Lcom/github/takahirom/roborazzi/annotations/PreviewVideoFormat;
@@ -18,6 +26,7 @@ public abstract interface annotation class com/github/takahirom/roborazzi/annota
 }
 
 public abstract interface annotation class com/github/takahirom/roborazzi/annotations/RoboComposePreviewOptions : java/lang/annotation/Annotation {
+	public abstract fun captureTypes ()[Lcom/github/takahirom/roborazzi/annotations/PreviewCaptureType;
 	public abstract fun manualClockOptions ()[Lcom/github/takahirom/roborazzi/annotations/ManualClockOptions;
 	public abstract fun renderScale ()D
 	public abstract fun videoOptions ()[Lcom/github/takahirom/roborazzi/annotations/PreviewVideoOptions;

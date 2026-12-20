@@ -10,6 +10,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.github.takahirom.roborazzi.ComposePreviewTester.TestParameter
 import com.github.takahirom.roborazzi.ComposePreviewTester.TestParameter.JUnit4TestParameter.AndroidPreviewJUnit4TestParameter
 import com.github.takahirom.roborazzi.annotations.ManualClockOptions
+import com.github.takahirom.roborazzi.annotations.PreviewCaptureType
 import com.github.takahirom.roborazzi.annotations.PreviewVideoOptions
 import com.github.takahirom.roborazzi.annotations.RoboComposePreviewOptions
 import com.github.takahirom.roborazzi.annotations.INHERIT_RENDER_SCALE
@@ -554,10 +555,52 @@ interface ComposePreviewTester<TESTPARAMETER : TestParameter<*>> {
      * Gradle extension is preserved.
      */
     val renderScale: Double = 1.0,
+    /**
+     * Images captured for a preview whose `@RoboComposePreviewOptions.captureTypes` is empty.
+     * A preview that lists its own capture types ignores this.
+     * Override [options] with `super.options().copy(...)` so the Gradle value is preserved.
+     */
+    val captureTypes: List<PreviewCaptureType> = listOf(PreviewCaptureType.Screenshot),
   ) {
+    /**
+     * Kept for binary compatibility with the constructor from before [captureTypes] was added.
+     */
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    constructor(
+      testLifecycleOptions: TestLifecycleOptions,
+      scanOptions: ScanOptions,
+      renderScale: Double,
+    ) : this(
+      testLifecycleOptions = testLifecycleOptions,
+      scanOptions = scanOptions,
+      renderScale = renderScale,
+      captureTypes = listOf(PreviewCaptureType.Screenshot),
+    )
+
+    /**
+     * Kept for binary compatibility with the `copy` from before [captureTypes] was added.
+     */
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    fun copy(
+      testLifecycleOptions: TestLifecycleOptions,
+      scanOptions: ScanOptions,
+      renderScale: Double,
+    ): Options = copy(
+      testLifecycleOptions = testLifecycleOptions,
+      scanOptions = scanOptions,
+      renderScale = renderScale,
+      captureTypes = captureTypes,
+    )
+
     init {
       require(renderScale.isFinite() && renderScale > 0.0) {
         "renderScale must be finite and greater than 0, but was $renderScale"
+      }
+      require(captureTypes.isNotEmpty()) {
+        "captureTypes must not be empty, but was $captureTypes"
+      }
+      require(captureTypes.distinct().size == captureTypes.size) {
+        "captureTypes must not contain duplicates, but was $captureTypes"
       }
     }
 
@@ -816,11 +859,13 @@ class AndroidComposePreviewTester(
         // Please refer to https://github.com/takahirom/roborazzi/pull/633#discussion_r1946472486
 //    val options: RoboComposePreviewOptions =
 //      (preview.getAnnotation<RoboComposePreviewOptions>() ?: RoboComposePreviewOptions())
-        val annotationOptions = loadClassWithoutInitializing(preview.declaringClass).declaredMethods
-          .firstOrNull { it.name == preview.methodName }
+        val annotationOptions = preview.declaringMethodOrNull()
           ?.getAnnotation(RoboComposePreviewOptions::class.java)
           ?: RoboComposePreviewOptions()
-        annotationOptions.variations("${preview.declaringClass}.${preview.methodName}")
+        annotationOptions.variations(
+          previewName = "${preview.declaringClass}.${preview.methodName}",
+          inheritedCaptureTypes = options.captureTypes,
+        )
           .map { optionVariation ->
             AndroidPreviewJUnit4TestParameter(
               composeTestRuleFactory = { junit4TestLifecycleOptions.composeRuleFactory() },
@@ -915,7 +960,10 @@ class AndroidComposePreviewTester(
     val parameter = CaptureParameter(
       preview = preview as ComposablePreview<AndroidPreviewInfo>,
       filePath = filePath,
-      roborazziComposeOptions = roborazziComposeOptions
+      roborazziComposeOptions = roborazziComposeOptions,
+      roborazziOptions = provideRoborazziContext().options.copy(
+        captureType = optionVariation.toCaptureType(),
+      ),
     )
 
     capturer.capture(parameter)
@@ -949,13 +997,37 @@ class RoboComposePreviewOptionVariation(
     private set
   private var videoNameSuffix: String = ""
 
+  /** Which image this variation captures. Defaults to a normal screenshot. */
+  var captureType: PreviewCaptureType = PreviewCaptureType.Screenshot
+    private set
+
+  /**
+   * A still capture of [captureType]. The one-argument constructor stays the screenshot
+   * constructor, so adding this one does not change the existing binary signature.
+   */
+  constructor(
+    manualClockOptions: ManualClockOptions?,
+    captureType: PreviewCaptureType,
+  ) : this(manualClockOptions) {
+    this.captureType = captureType
+  }
+
   fun nameWithPrefix(): String {
     return buildString {
       if (manualClockOptions != null) {
         append("_TIME_${manualClockOptions.advanceTimeMillis}ms")
       }
       append(videoNameSuffix)
+      if (captureType != PreviewCaptureType.Screenshot) {
+        append("_${captureType.name}")
+      }
     }
+  }
+
+  /** The [RoborazziOptions.CaptureType] this variation captures. */
+  fun toCaptureType(): RoborazziOptions.CaptureType = when (captureType) {
+    PreviewCaptureType.Screenshot -> RoborazziOptions.CaptureType.Screenshot()
+    PreviewCaptureType.AccessibilityLegend -> RoborazziOptions.CaptureType.AccessibilityLegend()
   }
 
   companion object {
@@ -986,14 +1058,64 @@ private fun Array<PreviewVideoOptions>.validate(previewName: String) {
   }
 }
 
-internal fun RoboComposePreviewOptions.variations(
-  previewName: String = "preview"
+/**
+ * The captures this preview produces: one [RoboComposePreviewOptionVariation] per image.
+ *
+ * [captureTypes] empty means [inheritedCaptureTypes], which is the Gradle `captureTypes` setting
+ * and defaults to a screenshot. A screenshot keeps the current still and video variations.
+ * [PreviewCaptureType.AccessibilityLegend] adds one legend image per manual-clock variation, or
+ * one legend image when there is no manual clock. The legend suffix comes after the clock suffix.
+ *
+ * A custom [ComposePreviewTester] that overrides `testParameters()` should call this so it gets
+ * the same captures as the default tester.
+ */
+@ExperimentalRoborazziApi
+fun RoboComposePreviewOptions.variations(
+  previewName: String = "preview",
+  inheritedCaptureTypes: List<PreviewCaptureType> = listOf(PreviewCaptureType.Screenshot),
 ): List<RoboComposePreviewOptionVariation> {
   videoOptions.validate(previewName)
+  val captureTypes = resolvedCaptureTypes(previewName, inheritedCaptureTypes)
+  val screenshotRequested = PreviewCaptureType.Screenshot in captureTypes
+  if (!screenshotRequested) {
+    require(videoOptions.isEmpty()) {
+      "$previewName: videoOptions needs Screenshot in captureTypes, but captureTypes was $captureTypes."
+    }
+  }
   // Like manualClockOptions, videos replace the plain screenshot instead of adding to it.
-  return (manualClockOptions.map { RoboComposePreviewOptionVariation(it) } +
-    videoOptions.mapIndexed { index, video -> RoboComposePreviewOptionVariation.video(video, index) })
-    .ifEmpty { listOf(RoboComposePreviewOptionVariation()) }
+  val screenshotStills = when {
+    !screenshotRequested -> emptyList()
+    manualClockOptions.isNotEmpty() -> manualClockOptions.map { RoboComposePreviewOptionVariation(it) }
+    videoOptions.isNotEmpty() -> emptyList()
+    else -> listOf(RoboComposePreviewOptionVariation())
+  }
+  val clocks: List<ManualClockOptions?> =
+    if (manualClockOptions.isEmpty()) listOf(null) else manualClockOptions.toList()
+  val legendStills = captureTypes
+    .filter { it != PreviewCaptureType.Screenshot }
+    .flatMap { captureType ->
+      clocks.map { clock -> RoboComposePreviewOptionVariation(clock, captureType) }
+    }
+  val videos = if (screenshotRequested) {
+    videoOptions.mapIndexed { index, video -> RoboComposePreviewOptionVariation.video(video, index) }
+  } else {
+    emptyList()
+  }
+  return screenshotStills + legendStills + videos
+}
+
+private fun RoboComposePreviewOptions.resolvedCaptureTypes(
+  previewName: String,
+  inheritedCaptureTypes: List<PreviewCaptureType>,
+): List<PreviewCaptureType> {
+  val types = if (captureTypes.isEmpty()) inheritedCaptureTypes else captureTypes.toList()
+  require(types.isNotEmpty()) {
+    "$previewName: captureTypes must not be empty, but was $types."
+  }
+  require(types.distinct().size == types.size) {
+    "$previewName: captureTypes must not contain duplicates, but was $types."
+  }
+  return types
 }
 
 @InternalRoborazziApi
