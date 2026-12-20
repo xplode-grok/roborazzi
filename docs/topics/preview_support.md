@@ -313,6 +313,8 @@ harness is function-scoped (`runDesktopComposeUiTest`), not rule-based.
 | `@PreviewParameter` (`PreviewParameterProvider`, one capture per value) | ✅ | ✅ |
 | `@RoboComposePreviewOptions` (`manualClockOptions`, one test per variation) | ✅ | ✅ |
 | `@RoboComposePreviewOptions` (`videoOptions`, one animated image per entry) | ✅ | ✅ |
+| `@RoboComposePreviewOptions` (`captureTypes`, screenshot and accessibility legend) | ✅ | Screenshot only. `AccessibilityLegend` fails and names the preview. |
+| `captureTypes` (Gradle, inherited when the annotation array is empty) | ✅ | Not applicable |
 | Custom JUnit `TestRule` around generated tests (`testRuleFactory`) | ✅ | ✅ |
 | Compose rule factory (`composeRuleFactory`) | ✅ | Not applicable (function-scoped harness) |
 | `@Preview` annotation options (`widthDp`/`heightDp`, `fontScale`, `showBackground`/`backgroundColor`, `locale`, `uiMode` dark bit) | ✅ (see below) | ✅ |
@@ -357,6 +359,46 @@ fun DelayedPreview() {
 ```
 
 This annotation enables capturing screenshots at specific time intervals, particularly useful for testing animated components or delayed state changes.
+
+### Capture the accessibility legend of a preview (experimental)
+
+`captureTypes` chooses which images a preview records. An empty array, the default, uses the Gradle `captureTypes` setting. That setting defaults to a screenshot only.
+
+```kotlin
+roborazzi {
+  @OptIn(ExperimentalRoborazziApi::class)
+  generateComposePreviewRobolectricTests {
+    enable = true
+    // Screenshot only, which is the default.
+    // captureTypes = listOf("Screenshot")
+    // Also record the accessibility legend of every preview that does not set captureTypes itself.
+    // captureTypes = listOf("Screenshot", "AccessibilityLegend")
+  }
+}
+```
+
+```kotlin
+// The screenshot, under its current file name, and the legend next to it.
+@RoboComposePreviewOptions(
+  captureTypes = [PreviewCaptureType.Screenshot, PreviewCaptureType.AccessibilityLegend]
+)
+@Preview
+@Composable
+fun ButtonPreview() { /* ... */ }
+
+// The legend only.
+@RoboComposePreviewOptions(captureTypes = [PreviewCaptureType.AccessibilityLegend])
+@Preview
+@Composable
+fun LegendOnlyPreview() { /* ... */ }
+```
+
+- The screenshot keeps its current file name, so existing goldens do not change. The legend image adds `_AccessibilityLegend` after the manual-clock suffix: `ButtonPreview_AccessibilityLegend.png`, or `ButtonPreview_TIME_516ms_AccessibilityLegend.png` when the preview also sets `manualClockOptions`.
+- Each image is its own golden. `recordRoborazzi*`, `compareRoborazzi*` and `verifyRoborazzi*` need no extra setup.
+- `AccessibilityLegend` is Android only. A Compose Desktop preview that lists it fails, and the error names the preview. A screenshot-only array, or an empty array, is accepted on desktop.
+- `renderScale` applies to the legend as well, because the legend is laid out from the preview's density.
+- A custom `Capturer` that copies `parameter.roborazziOptions` keeps the legend. A capturer that builds a new `RoborazziOptions()` drops it and records a screenshot instead.
+- `videoOptions` still needs `Screenshot` in `captureTypes`. A legend-only preview that also sets `videoOptions` fails and names the preview.
 
 ### Record a video of a preview (experimental)
 
